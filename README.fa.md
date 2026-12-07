@@ -44,7 +44,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## ساخت از منبع
 
-نیازمندی‌ها: JDK 17 یا جدیدتر، Android SDK Platform 35، Build Tools 35.0.0. سپس:
+نیازمندی‌ها: JDK 17 یا جدیدتر، Android SDK Platform 35، Build Tools 35.0.0 و میزبان Linux x86_64 (ابزار AAPT2 مورد استفادهٔ Android Gradle Plugin در محیط ARM64 این نشست قابل اجرا نیست). سپس:
 
 ```sh
 ./gradlew assembleDebug
