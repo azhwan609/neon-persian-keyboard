@@ -1,20 +1,23 @@
 package com.doashabi.neonime;
 
 import android.content.Context;
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.AccelerateDecelerateInterpolator;
 
 /** Native IME view using the user's new keyboard image as its visual base. */
 public class NeonKeyboardView extends View {
     static final int TEXT=0, DELETE=1, ENTER=2, SHIFT=3, SPACE=4, LANG=5,
-            COPY=6, PASTE=7, CUT=8, EMOJI=9, NUMBERS=10, DRAWER=11, SELECT_ALL=12;
+            COPY=6, PASTE=7, CUT=8, EMOJI=9, NUMBERS=10, DRAWER=11, SELECT_ALL=12, VOICE=13;
     interface KeyListener { void onKey(String value, int type); }
     private final Bitmap reference;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -23,6 +26,9 @@ public class NeonKeyboardView extends View {
     private boolean shifted = false;
     private boolean numeric = false;
     private boolean drawerOpen = false;
+    private boolean voiceActive = false;
+    private float pulsePhase = 0f;
+    private ValueAnimator pulseAnimator;
     private float density;
 
     private static final float[] TOP_X = {.047f,.148f,.249f,.350f,.451f,.552f,.652f,.753f,.853f,.952f};
@@ -49,6 +55,20 @@ public class NeonKeyboardView extends View {
     void setLanguage(boolean fa) { persian = fa; numeric = false; invalidate(); }
     void setShifted(boolean value) { shifted = value; invalidate(); }
     void toggleNumeric() { numeric = !numeric; invalidate(); }
+    void setVoiceActive(boolean active) {
+        if (voiceActive == active) return;
+        voiceActive = active;
+        if (pulseAnimator != null) { pulseAnimator.cancel(); pulseAnimator = null; }
+        if (active) {
+            pulseAnimator = ValueAnimator.ofFloat(0f, 1f);
+            pulseAnimator.setDuration(1900);
+            pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            pulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+            pulseAnimator.addUpdateListener(a -> { pulsePhase=(float)a.getAnimatedValue(); invalidate(); });
+            pulseAnimator.start();
+        }
+        invalidate();
+    }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
@@ -64,6 +84,33 @@ public class NeonKeyboardView extends View {
         if (reference != null) canvas.drawBitmap(reference, null, new RectF(0, 0, getWidth(), getHeight()), paint);
         if (persian || shifted || numeric) drawMappedLabels(canvas);
         drawDrawer(canvas);
+        drawVoiceControl(canvas);
+    }
+
+    private void drawVoiceControl(Canvas canvas) {
+        float w=getWidth(),h=getHeight(),cx=w*.916f,cy=h*.925f;
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Mask the reference's static microphone glyph so the new voice-typing state is unmistakable.
+        p.setColor(Color.rgb(27,27,27)); canvas.drawCircle(cx,cy,w*.048f,p);
+        if (voiceActive) {
+            float radius=w*(.060f + .055f*pulsePhase);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(density*1.8f);
+            p.setColor(Color.argb((int)(190*(1f-pulsePhase)),40,220,255));
+            canvas.drawCircle(cx,cy,radius,p);
+        }
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(density*1.8f,w*.004f));
+        p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+        p.setColor(voiceActive?Color.rgb(80,232,255):Color.WHITE);
+        RectF capsule=new RectF(cx-w*.013f,cy-h*.035f,cx+w*.013f,cy+h*.010f);
+        canvas.drawRoundRect(capsule,w*.013f,w*.013f,p);
+        Path base=new Path(); base.moveTo(cx-w*.024f,cy-h*.002f);
+        base.cubicTo(cx-w*.024f,cy+h*.030f,cx+w*.024f,cy+h*.030f,cx+w*.024f,cy-h*.002f);
+        base.moveTo(cx,cy+h*.025f); base.lineTo(cx,cy+h*.039f);
+        base.moveTo(cx-w*.018f,cy+h*.039f); base.lineTo(cx+w*.018f,cy+h*.039f);
+        canvas.drawPath(base,p);
+        // Small sound-wave ticks make it a voice-input control rather than a decorative microphone.
+        canvas.drawLine(cx-w*.033f,cy-h*.010f,cx-w*.033f,cy+h*.002f,p);
+        canvas.drawLine(cx+w*.033f,cy-h*.010f,cx+w*.033f,cy+h*.002f,p);
     }
 
     private void drawDrawer(Canvas canvas) {
@@ -153,7 +200,7 @@ public class NeonKeyboardView extends View {
         }
         if (ny >= .86f && ny <= .99f) {
             if (nx < .20f) return key("",LANG);
-            if (nx > .82f) return key("",0); // microphone is a visual placeholder in this phase
+            if (nx > .82f) return key("",VOICE);
             if (drawerOpen) {
                 if (nx >= .66f && nx <= .755f) return key("",DRAWER);
                 if (nx >= .52f && nx < .66f) return key("",SELECT_ALL);
@@ -186,4 +233,8 @@ public class NeonKeyboardView extends View {
                 || event.getAction() == MotionEvent.ACTION_CANCEL;
     }
     @Override public boolean performClick() { super.performClick(); return true; }
+    @Override protected void onDetachedFromWindow() {
+        if (pulseAnimator != null) { pulseAnimator.cancel(); pulseAnimator = null; }
+        super.onDetachedFromWindow();
+    }
 }

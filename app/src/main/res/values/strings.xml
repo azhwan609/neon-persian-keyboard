@@ -3,4 +3,5 @@
     <string name="ime_name">کیبورد نئون فارسی و انگلیسی</string>
     <string name="ime_subtype_fa">فارسی</string>
     <string name="ime_subtype_en">English</string>
+    <string name="voice_input_label">تایپ صوتی</string>
 </resources>
