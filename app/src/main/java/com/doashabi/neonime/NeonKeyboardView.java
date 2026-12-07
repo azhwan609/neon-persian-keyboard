@@ -1,40 +1,154 @@
 package com.doashabi.neonime;
 
 import android.content.Context;
-import android.graphics.*;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
-import java.util.*;
 
-/** Native touch IME. Persian mode displays the exact supplied reference image; English uses a fitted neon key layout. */
+/** Native IME view using the user's new keyboard image as its visual base. */
 public class NeonKeyboardView extends View {
-    static final int TEXT=0, DELETE=1, ENTER=2, SHIFT=3, SPACE=4, LANG=5, TAB=6, LEFT=7, RIGHT=8;
+    static final int TEXT=0, DELETE=1, ENTER=2, SHIFT=3, SPACE=4, LANG=5,
+            COPY=6, PASTE=7, CUT=8, EMOJI=9, NUMBERS=10;
     interface KeyListener { void onKey(String value, int type); }
-    private static class Key { String label,value; int type; float weight; Key(String l,String v,int t,float w){label=l;value=v;type=t;weight=w;} }
-    private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); private final List<List<Key>> rows=new ArrayList<>();
-    private final Bitmap reference; private KeyListener listener; private boolean persian=true,shifted=false; private float density;
-    private int activeRow=-1,activeKey=-1;
-    public NeonKeyboardView(Context c){super(c);density=getResources().getDisplayMetrics().density;reference=BitmapFactory.decodeResource(getResources(),R.drawable.reference_keyboard);setFocusable(true);setClickable(true);buildRows();}
-    void setListener(KeyListener l){listener=l;} void setLanguage(boolean fa){persian=fa;buildRows();invalidate();} void setShifted(boolean on){shifted=on;buildRows();invalidate();}
-    private Key k(String s,String v,int t,float w){return new Key(s,v,t,w);} private Key ch(String fa,String en){String v=persian?fa:(shifted?en.toUpperCase():en);return k(v,v,TEXT,1);}
-    private void buildRows(){rows.clear();List<Key> a=new ArrayList<>();String ns=persian?"۱۲۳۴۵۶۷۸۹۰":"1234567890";for(int i=0;i<10;i++){String v=""+ns.charAt(i);a.add(k(v,v,TEXT,1));}rows.add(a);
-        List<Key>b=new ArrayList<>();String[] fa={"ض","ص","ث","ق","ف","غ","ع","ه","خ","ح"},en={"q","w","e","r","t","y","u","i","o","p"};for(int i=0;i<10;i++)b.add(ch(fa[i],en[i]));b.add(k("⌫","",DELETE,1.35f));rows.add(b);
-        List<Key>d=new ArrayList<>();if(persian){String[] q={"ش","س","ی","ب","ل","ا","ت","ن","م","ک","گ"};for(String s:q)d.add(k(s,s,TEXT,1));}else{String[] q={"a","s","d","f","g","h","j","k","l"};for(String s:q){String v=shifted?s.toUpperCase():s;d.add(k(v,v,TEXT,1));}}d.add(k("↵","",ENTER,1.35f));rows.add(d);
-        List<Key>e=new ArrayList<>();e.add(k("⇧","",SHIFT,1.45f));if(persian){String[] q={"ظ","ط","ز","ر","ذ","د","پ"};for(String s:q)e.add(k(s,s,TEXT,1));}else{String[] q={"z","x","c","v","b","n","m"};for(String s:q){String v=shifted?s.toUpperCase():s;e.add(k(v,v,TEXT,1));}}e.add(k("⌫","",DELETE,1.45f));rows.add(e);
-        List<Key>f=new ArrayList<>();f.add(k("Tab","\t",TAB,1.1f));f.add(k("🌐","",LANG,1.05f));f.add(k("123","",LANG,1.05f));f.add(k(persian?"فارسی":"English"," ",SPACE,4.9f));f.add(k("،.?",".",TEXT,1.05f));f.add(k("↵","",ENTER,1.15f));rows.add(f);}
-    private float dp(float v){return v*density;}
-    @Override protected void onMeasure(int w,int h){int width=MeasureSpec.getSize(w),wanted=(int)dp(getResources().getConfiguration().orientation==2?218:268),mode=MeasureSpec.getMode(h);int height=mode==MeasureSpec.EXACTLY?MeasureSpec.getSize(h):mode==MeasureSpec.AT_MOST?Math.min(wanted,MeasureSpec.getSize(h)):wanted;setMeasuredDimension(width,height);}
-    @Override protected void onDraw(Canvas c){super.onDraw(c);float w=getWidth(),h=getHeight();if(persian&&reference!=null){p.setFilterBitmap(true);c.drawBitmap(reference,null,new RectF(0,0,w,h),p);return;}
-        p.setShader(new LinearGradient(0,0,0,h,0xff565c60,0xff262a2d,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);float out=dp(4);RectF bezel=new RectF(out,out,w-out,h-out);p.setColor(0xff15191c);c.drawRoundRect(bezel,dp(12),dp(12),p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1.4f));p.setColor(0xff7b8589);c.drawRoundRect(bezel,dp(12),dp(12),p);p.setStyle(Paint.Style.FILL);
-        float px=dp(5),py=dp(5),gap=dp(3),rh=(h-py*2-gap*(rows.size()-1))/rows.size();for(int r=0;r<rows.size();r++){List<Key> row=rows.get(r);float sum=0;for(Key z:row)sum+=z.weight;float unit=(w-px*2-gap*(row.size()-1))/sum,x=px,y=py+r*(rh+gap);for(int j=0;j<row.size();j++){Key z=row.get(j);float kw=unit*z.weight;drawCap(c,new RectF(x,y,x+kw,y+rh),z,r==activeRow&&j==activeKey);x+=kw+gap;}}}
-    private void drawCap(Canvas c,RectF r,Key key,boolean pressed){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2.5f));p.setColor(pressed?0xff8ef1ff:0xff04cfff);c.drawRoundRect(r,dp(5),dp(5),p);RectF in=new RectF(r.left+dp(3),r.top+dp(3),r.right-dp(3),r.bottom-dp(3));p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(in.left,in.top,in.left,in.bottom,0xff111619,0xff030506,Shader.TileMode.CLAMP));c.drawRoundRect(in,dp(3),dp(3),p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(.8f));p.setColor(0xff1499b4);c.drawRoundRect(in,dp(3),dp(3),p);p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setTextAlign(Paint.Align.CENTER);p.setColor(Color.WHITE);p.setTextSize(Math.min(dp(23),r.height()*.46f));while(p.measureText(key.label)>r.width()-dp(8)&&p.getTextSize()>dp(10))p.setTextSize(p.getTextSize()-dp(1));c.drawText(key.label,r.centerX(),r.centerY()-(p.ascent()+p.descent())/2,p);}
-    private int[] hitCustom(float x,float y){float w=getWidth(),h=getHeight(),px=dp(5),py=dp(5),gap=dp(3),rh=(h-py*2-gap*(rows.size()-1))/rows.size();int r=(int)((y-py)/(rh+gap));if(r<0||r>=rows.size())return new int[]{-1,-1};List<Key>row=rows.get(r);float sum=0;for(Key z:row)sum+=z.weight;float unit=(w-px*2-gap*(row.size()-1))/sum,pos=px;for(int j=0;j<row.size();j++){float kw=unit*row.get(j).weight;if(x>=pos&&x<=pos+kw)return new int[]{r,j};pos+=kw+gap;}return new int[]{-1,-1};}
-    private Key photoHit(float x,float y){float nx=x/getWidth(),ny=y/getHeight();if(ny<.132f){if(nx>=.075f&&nx<.82f){int i=Math.min(9,(int)((nx-.075f)/.0745f));String n="1234567890";String v=""+n.charAt(i);return k(v,v,TEXT,1);}return null;}
-        if(ny<.223f){if(nx>.91f)return k("⌫","",DELETE,1);String[] q={".","◆","۱","۲","۳","۴","۵","۶","۷","۸","۹","۰"};int i=Math.min(q.length-1,Math.max(0,(int)(nx*q.length)));return k(q[i],q[i],TEXT,1);}
-        if(ny<.319f){if(nx<.09f)return k("Tab","\t",TAB,1);String[] q={"◈","۱","۲","۳","۴","۵","۶","۷","۸","۹","۰","÷"};int i=Math.min(q.length-1,Math.max(0,(int)(nx*q.length)));return k(q[i],q[i],TEXT,1);}
-        if(ny<.416f){if(nx<.105f)return k("Caps","",SHIFT,1);if(nx>.88f)return k("Enter","",ENTER,1);String[] q={"ض","ض","ت","ق","ف","غ","ع","خ","ج","چ","و"};int i=Math.min(q.length-1,Math.max(0,(int)((nx-.105f)/.071f)));return k(q[i],q[i],TEXT,1);}
-        if(ny<.511f){if(nx<.14f)return k("Shift","",SHIFT,1);if(nx>.85f)return k("⌫","",DELETE,1);String[] q={"ش","ی","س","ب","ا","ت","ن","م","ک","گ","گ"};int i=Math.min(q.length-1,Math.max(0,(int)((nx-.14f)/.064f)));return k(q[i],q[i],TEXT,1);}
-        if(ny<.615f){if(nx<.16f)return k("Ctrl","\t",TAB,1);if(nx<.24f)return k("🌐","",LANG,1);if(nx<.30f)return k("Fn","",LANG,1);if(nx>.91f)return k("→","",RIGHT,1);if(nx>.76f&&nx<.84f)return k("←","",LEFT,1);if(nx>=.30f&&nx<.64f)return k(" "," ",SPACE,1);return null;}return null;}
-    @Override public boolean onTouchEvent(MotionEvent e){float x=e.getX(),y=e.getY();if(e.getAction()==MotionEvent.ACTION_DOWN){if(!persian){int[]h=hitCustom(x,y);activeRow=h[0];activeKey=h[1];}invalidate();return true;}if(e.getAction()==MotionEvent.ACTION_UP){Key z=null;if(persian)z=photoHit(x,y);else{int[]h=hitCustom(x,y);if(h[0]>=0&&h[1]>=0&&h[0]<rows.size()&&h[1]<rows.get(h[0]).size())z=rows.get(h[0]).get(h[1]);}if(listener!=null&&z!=null)listener.onKey(z.value,z.type);activeRow=activeKey=-1;invalidate();performClick();return true;}if(e.getAction()==MotionEvent.ACTION_CANCEL){activeRow=activeKey=-1;invalidate();return true;}return true;}
-    @Override public boolean performClick(){super.performClick();return true;}
+    private final Bitmap reference;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private KeyListener listener;
+    private boolean persian = true;
+    private boolean shifted = false;
+    private boolean numeric = false;
+    private float density;
+
+    private static final float[] TOP_X = {.047f,.148f,.249f,.350f,.451f,.552f,.652f,.753f,.853f,.952f};
+    private static final float[] HOME_X = {.095f,.198f,.300f,.402f,.504f,.603f,.704f,.806f,.908f};
+    private static final float[] BOTTOM_X = {.195f,.300f,.404f,.505f,.605f,.705f,.808f};
+    private static final String[] FA_TOP = {"ض","ص","ث","ق","ف","غ","ع","ه","خ","ح"};
+    private static final String[] FA_HOME = {"ش","س","ی","ب","ل","ا","ت","ن","م"};
+    private static final String[] FA_BOTTOM = {"ظ","ط","ز","ر","ذ","د","پ"};
+    private static final String[] EN_TOP = {"q","w","e","r","t","y","u","i","o","p"};
+    private static final String[] EN_HOME = {"a","s","d","f","g","h","j","k","l"};
+    private static final String[] EN_BOTTOM = {"z","x","c","v","b","n","m"};
+    private static final String[] NUM_TOP = {"1","2","3","4","5","6","7","8","9","0"};
+    private static final String[] NUM_HOME = {"@","#","$","%","&","-","+","(",")"};
+    private static final String[] NUM_BOTTOM = {".",",","?","!","'",":",";"};
+
+    public NeonKeyboardView(Context context) {
+        super(context);
+        density = getResources().getDisplayMetrics().density;
+        reference = BitmapFactory.decodeResource(getResources(), R.drawable.reference_keyboard);
+        setFocusable(true);
+        setClickable(true);
+    }
+    void setListener(KeyListener value) { listener = value; }
+    void setLanguage(boolean fa) { persian = fa; numeric = false; invalidate(); }
+    void setShifted(boolean value) { shifted = value; invalidate(); }
+    void toggleNumeric() { numeric = !numeric; invalidate(); }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int width = MeasureSpec.getSize(widthSpec);
+        int preferred = (int)(density * (getResources().getConfiguration().orientation == 2 ? 218 : 268));
+        int mode = MeasureSpec.getMode(heightSpec);
+        int height = mode == MeasureSpec.EXACTLY ? MeasureSpec.getSize(heightSpec)
+                : mode == MeasureSpec.AT_MOST ? Math.min(preferred, MeasureSpec.getSize(heightSpec)) : preferred;
+        setMeasuredDimension(width, height);
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (reference != null) canvas.drawBitmap(reference, null, new RectF(0, 0, getWidth(), getHeight()), paint);
+        if (persian || shifted || numeric) drawMappedLabels(canvas);
+    }
+
+    /** Paint over the old Latin legends only, retaining the reference image's keycaps, spacing and icons. */
+    private void drawMappedLabels(Canvas canvas) {
+        float w = getWidth(), h = getHeight();
+        Paint mask = new Paint(Paint.ANTI_ALIAS_FLAG);
+        mask.setColor(Color.rgb(98, 98, 98));
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setColor(Color.WHITE);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        text.setTextSize(h * .063f);
+        drawRow(canvas, mask, text, TOP_X, numeric ? NUM_TOP : (persian ? FA_TOP : EN_TOP), .216f, w, h);
+        drawRow(canvas, mask, text, HOME_X, numeric ? NUM_HOME : (persian ? FA_HOME : EN_HOME), .396f, w, h);
+        drawRow(canvas, mask, text, BOTTOM_X, numeric ? NUM_BOTTOM : (persian ? FA_BOTTOM : EN_BOTTOM), .578f, w, h);
+    }
+    private void drawRow(Canvas canvas, Paint mask, Paint text, float[] centers, String[] labels,
+                         float cy, float w, float h) {
+        float patchW = w * .056f, patchH = h * .083f;
+        for (int i = 0; i < centers.length; i++) {
+            String label = labels[i];
+            if (!persian && shifted && !numeric) label = label.toUpperCase();
+            float cx = centers[i] * w, y = cy * h;
+            RectF patch = new RectF(cx - patchW/2, y - patchH/2, cx + patchW/2, y + patchH/2);
+            canvas.drawRoundRect(patch, density * 2, density * 2, mask);
+            canvas.drawText(label, cx, y - (text.ascent() + text.descent())/2, text);
+        }
+    }
+
+    private int nearest(float x, float[] centers) {
+        float n = x / Math.max(1f, getWidth());
+        int best = 0;
+        float dist = Math.abs(n - centers[0]);
+        for (int i=1; i<centers.length; i++) {
+            float d = Math.abs(n - centers[i]);
+            if (d < dist) { dist=d; best=i; }
+        }
+        return best;
+    }
+    private String letter(String en, String fa) {
+        String value = persian ? fa : (shifted ? en.toUpperCase() : en);
+        return value;
+    }
+    private String currentLetter(int i, String[] en, String[] fa, String[] nums) {
+        if (numeric) return nums[i];
+        return letter(en[i], fa[i]);
+    }
+    private Key key(String value, int type) { return new Key(value, type); }
+    private static final class Key { final String value; final int type; Key(String v,int t){value=v;type=t;} }
+
+    private Key hit(float x, float y) {
+        float nx = x / Math.max(1f, getWidth()), ny = y / Math.max(1f, getHeight());
+        if (ny >= .145f && ny <= .300f) { int i=nearest(x,TOP_X); return key(currentLetter(i,EN_TOP,FA_TOP,NUM_TOP),TEXT); }
+        if (ny >= .315f && ny <= .480f) { int i=nearest(x,HOME_X); return key(currentLetter(i,EN_HOME,FA_HOME,NUM_HOME),TEXT); }
+        if (ny >= .485f && ny <= .665f) {
+            if (nx < .13f) return key("",SHIFT);
+            if (nx > .865f) return key("",DELETE);
+            int i=nearest(x,BOTTOM_X); return key(currentLetter(i,EN_BOTTOM,FA_BOTTOM,NUM_BOTTOM),TEXT);
+        }
+        if (ny >= .675f && ny <= .845f) {
+            if (nx < .12f) return key("",NUMBERS);
+            if (nx < .25f) return key("🙂",EMOJI);
+            if (nx >= .25f && nx <= .75f) return key(" ",SPACE);
+            return key("",ENTER);
+        }
+        if (ny >= .86f && ny <= .99f) {
+            if (nx < .20f) return key("",LANG);
+            if (nx > .82f) return key("",0); // microphone is a visual placeholder in this phase
+        }
+        if (ny < .135f) {
+            if (nx >= .80f) return key("",DELETE);
+            if (nx >= .55f && nx < .72f) return key("",PASTE);
+            if (nx >= .35f && nx < .48f) return key("",CUT);
+            if (nx >= .12f && nx < .22f) return key("",COPY);
+        }
+        return null;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (event.getAction() == MotionEvent.ACTION_UP) {
+            Key pressed = hit(event.getX(), event.getY());
+            if (pressed != null && listener != null) listener.onKey(pressed.value, pressed.type);
+            performClick();
+            return true;
+        }
+        return event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE
+                || event.getAction() == MotionEvent.ACTION_CANCEL;
+    }
+    @Override public boolean performClick() { super.performClick(); return true; }
 }
