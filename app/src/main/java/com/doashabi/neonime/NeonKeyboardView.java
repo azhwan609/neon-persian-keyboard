@@ -16,6 +16,7 @@ import android.view.animation.AccelerateDecelerateInterpolator;
 
 /** Native IME view using the user's new keyboard image as its visual base. */
 public class NeonKeyboardView extends View {
+    static final int VOICE_IDLE=0, VOICE_CONNECTING=1, VOICE_LISTENING=2, VOICE_RETRYING=3, VOICE_ERROR=4;
     static final int TEXT=0, DELETE=1, ENTER=2, SHIFT=3, SPACE=4, LANG=5,
             COPY=6, PASTE=7, CUT=8, EMOJI=9, NUMBERS=10, DRAWER=11, SELECT_ALL=12, VOICE=13;
     interface KeyListener { void onKey(String value, int type); }
@@ -26,7 +27,7 @@ public class NeonKeyboardView extends View {
     private boolean shifted = false;
     private boolean numeric = false;
     private boolean drawerOpen = false;
-    private boolean voiceActive = false;
+    private int voiceState = VOICE_IDLE;
     private float pulsePhase = 0f;
     private ValueAnimator pulseAnimator;
     private float density;
@@ -55,13 +56,13 @@ public class NeonKeyboardView extends View {
     void setLanguage(boolean fa) { persian = fa; numeric = false; invalidate(); }
     void setShifted(boolean value) { shifted = value; invalidate(); }
     void toggleNumeric() { numeric = !numeric; invalidate(); }
-    void setVoiceActive(boolean active) {
-        if (voiceActive == active) return;
-        voiceActive = active;
+    void setVoiceState(int state) {
+        if (voiceState == state) return;
+        voiceState = state;
         if (pulseAnimator != null) { pulseAnimator.cancel(); pulseAnimator = null; }
-        if (active) {
+        if (state == VOICE_LISTENING || state == VOICE_CONNECTING || state == VOICE_RETRYING) {
             pulseAnimator = ValueAnimator.ofFloat(0f, 1f);
-            pulseAnimator.setDuration(1900);
+            pulseAnimator.setDuration(state == VOICE_LISTENING ? 1500 : 2200);
             pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
             pulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
             pulseAnimator.addUpdateListener(a -> { pulsePhase=(float)a.getAnimatedValue(); invalidate(); });
@@ -92,15 +93,21 @@ public class NeonKeyboardView extends View {
         Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         // Mask the reference's static microphone glyph so the new voice-typing state is unmistakable.
         p.setColor(Color.rgb(27,27,27)); canvas.drawCircle(cx,cy,w*.048f,p);
-        if (voiceActive) {
+        if (voiceState == VOICE_LISTENING || voiceState == VOICE_CONNECTING || voiceState == VOICE_RETRYING) {
             float radius=w*(.060f + .055f*pulsePhase);
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(density*1.8f);
-            p.setColor(Color.argb((int)(190*(1f-pulsePhase)),40,220,255));
+            int pulseColor = voiceState == VOICE_LISTENING ? Color.rgb(255,55,70)
+                    : voiceState == VOICE_CONNECTING ? Color.rgb(255,190,40) : Color.rgb(255,125,35);
+            p.setColor(Color.argb((int)(190*(1f-pulsePhase)),Color.red(pulseColor),Color.green(pulseColor),Color.blue(pulseColor)));
             canvas.drawCircle(cx,cy,radius,p);
         }
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(density*1.8f,w*.004f));
         p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
-        p.setColor(voiceActive?Color.rgb(80,232,255):Color.WHITE);
+        int iconColor = voiceState == VOICE_LISTENING ? Color.rgb(255,65,75)
+                : voiceState == VOICE_CONNECTING ? Color.rgb(255,205,65)
+                : voiceState == VOICE_RETRYING ? Color.rgb(255,145,55)
+                : voiceState == VOICE_ERROR ? Color.rgb(255,75,75) : Color.WHITE;
+        p.setColor(iconColor);
         RectF capsule=new RectF(cx-w*.013f,cy-h*.035f,cx+w*.013f,cy+h*.010f);
         canvas.drawRoundRect(capsule,w*.013f,w*.013f,p);
         Path base=new Path(); base.moveTo(cx-w*.024f,cy-h*.002f);
