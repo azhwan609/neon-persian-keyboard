@@ -196,6 +196,7 @@ class NeonImeService : InputMethodService(), NeonKeyboardView.KeyListener {
     private fun listenerFor(generation: Int) = object : RecognitionListener {
         private var latestPartial: String? = null
         private var terminalCallbackHandled = false
+        private var hasComposingPreview = false
         private fun isCurrent() = voiceRequested && generation == sessionGeneration
 
         override fun onReadyForSpeech(params: Bundle?) {
@@ -223,18 +224,37 @@ class NeonImeService : InputMethodService(), NeonKeyboardView.KeyListener {
             val text = firstResult(results) ?: return
             if (text.isNotBlank()) {
                 latestPartial = text
-                currentInputConnection?.setComposingText(text, 1)
+                val preview = previewWithoutCommandTail(text)
+                val ic = currentInputConnection
+                if (preview.isNotEmpty() && ic != null) {
+                    ic.setComposingText(preview, 1)
+                    hasComposingPreview = true
+                } else if (hasComposingPreview && ic != null) {
+                    ic.setComposingText("", 1)
+                    hasComposingPreview = false
+                }
             }
         }
         override fun onResults(results: Bundle?) {
             if (!isCurrent() || terminalCallbackHandled) return
             terminalCallbackHandled = true
             clearFinalResultWatchdog()
-            val text = firstResult(results)?.takeIf { it.isNotBlank() } ?: latestPartial
+            val finalText = firstResult(results)?.takeIf { it.isNotBlank() }
+            val text = finalText ?: latestPartial
             val ic = currentInputConnection
             if (text != null && ic != null) {
-                ic.commitText(text, 1)
-                ic.finishComposingText()
+                val parsed = if (finalText != null) parseVoiceCommand(finalText) else null
+                val output = parsed?.text ?: if (finalText != null) finalText else previewWithoutCommandTail(text)
+                if (output.isNotEmpty()) {
+                    ic.commitText(output, 1)
+                    hasComposingPreview = false
+                    ic.finishComposingText()
+                } else if (hasComposingPreview) {
+                    ic.setComposingText("", 1)
+                    hasComposingPreview = false
+                    ic.finishComposingText()
+                }
+                if (parsed != null) executeVoiceCommand(parsed.command, ic)
             }
             scheduleRetry(null, RESULT_RESTART_MS)
         }
@@ -248,6 +268,20 @@ class NeonImeService : InputMethodService(), NeonKeyboardView.KeyListener {
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون موجود نیست؛ وضعیت گفتار در انتظار توقف دستی است."
                 else -> "تشخیص گفتار خطا داد ($error)؛ تلاش دوباره ادامه دارد."
             }
+            latestPartial?.let { partial ->
+                currentInputConnection?.apply {
+                    val preview = previewWithoutCommandTail(partial)
+                    if (preview.isNotEmpty()) {
+                        commitText(preview, 1)
+                        hasComposingPreview = false
+                        finishComposingText()
+                    } else if (hasComposingPreview) {
+                        setComposingText("", 1)
+                        hasComposingPreview = false
+                        finishComposingText()
+                    }
+                }
+            }
             if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                 destroyRecognizer()
             }
@@ -257,6 +291,77 @@ class NeonImeService : InputMethodService(), NeonKeyboardView.KeyListener {
 
     private fun firstResult(results: Bundle?): String? =
         results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+
+    private enum class VoiceCommand { SEND, DELETE_LAST_WORD, DELETE_ALL }
+    private data class ParsedVoiceCommand(val text: String, val command: VoiceCommand)
+    private data class CommandSuffix(val words: List<String>, val command: VoiceCommand)
+
+    private val commandSuffixes = listOf(
+        CommandSuffix(listOf("همه", "رو", "پاک", "کن"), VoiceCommand.DELETE_ALL),
+        CommandSuffix(listOf("همه", "را", "پاک", "کن"), VoiceCommand.DELETE_ALL),
+        CommandSuffix(listOf("همهرو", "پاک", "کن"), VoiceCommand.DELETE_ALL),
+        CommandSuffix(listOf("همهرا", "پاک", "کن"), VoiceCommand.DELETE_ALL),
+        CommandSuffix(listOf("پاک", "کن"), VoiceCommand.DELETE_LAST_WORD),
+        CommandSuffix(listOf("ارسال"), VoiceCommand.SEND),
+        CommandSuffix(listOf("بفرست"), VoiceCommand.SEND)
+    )
+
+    private val incompleteCommandTails = listOf(
+        listOf("همه", "رو", "پاک"), listOf("همه", "را", "پاک"),
+        listOf("همه", "رو"), listOf("همه", "را"), listOf("همهرو"), listOf("همهرا"),
+        listOf("پاک")
+    )
+
+    /** Match commands only at the utterance's end; normalize common Persian/Arabic variants. */
+    private fun parseVoiceCommand(raw: String): ParsedVoiceCommand? = matchCommandSuffix(raw, commandSuffixes)
+
+    /** Keep likely command words out of transient composing text, but don't execute partial guesses. */
+    private fun previewWithoutCommandTail(raw: String): String {
+        matchCommandSuffix(raw, commandSuffixes)?.let { return it.text }
+        val partialRules = incompleteCommandTails.map { CommandSuffix(it, VoiceCommand.DELETE_ALL) }
+        return matchCommandSuffix(raw, partialRules)?.text ?: raw
+    }
+
+    private fun matchCommandSuffix(raw: String, rules: List<CommandSuffix>): ParsedVoiceCommand? {
+        val tokens = Regex("\\S+").findAll(raw).toList()
+        if (tokens.isEmpty()) return null
+        val normalized = tokens.map { normalizeVoiceToken(it.value) }
+        val rule = rules.firstOrNull { candidate ->
+            candidate.words.size <= normalized.size &&
+                normalized.takeLast(candidate.words.size) == candidate.words
+        } ?: return null
+        val firstToken = tokens[tokens.size - rule.words.size]
+        return ParsedVoiceCommand(raw.substring(0, firstToken.range.first).trimEnd(), rule.command)
+    }
+
+    private fun normalizeVoiceToken(token: String): String = token.lowercase()
+        .replace('ي', 'ی')
+        .replace('ك', 'ک')
+        .replace("\u200c", "")
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        .trim { !it.isLetterOrDigit() }
+
+    private fun executeVoiceCommand(command: VoiceCommand, ic: InputConnection) {
+        when (command) {
+            VoiceCommand.SEND -> {
+                val handled = ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+                if (!handled) {
+                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                }
+            }
+            VoiceCommand.DELETE_LAST_WORD -> deleteLastWord(ic)
+            VoiceCommand.DELETE_ALL -> ic.deleteSurroundingText(1000, 1000)
+        }
+    }
+
+    private fun deleteLastWord(ic: InputConnection) {
+        val before = ic.getTextBeforeCursor(1000, 0)?.toString() ?: return
+        val withoutTrailingSpace = before.dropLastWhile { it.isWhitespace() }
+        val wordLength = withoutTrailingSpace.takeLastWhile { !it.isWhitespace() }.length
+        val deleteLength = before.length - withoutTrailingSpace.length + wordLength
+        if (deleteLength > 0) ic.deleteSurroundingText(deleteLength, 0)
+    }
 
     private fun scheduleRetry(message: String?, delayOverride: Long? = null) {
         if (!voiceRequested) return
