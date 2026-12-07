@@ -85,6 +85,7 @@ public class NeonKeyboardView extends View {
         if (reference != null) canvas.drawBitmap(reference, null, new RectF(0, 0, getWidth(), getHeight()), paint);
         if (persian || shifted || numeric) drawMappedLabels(canvas);
         drawDrawer(canvas);
+        drawTopDrawerButton(canvas);
         drawVoiceControl(canvas);
     }
 
@@ -121,17 +122,12 @@ public class NeonKeyboardView extends View {
     }
 
     private void drawDrawer(Canvas canvas) {
-        float w=getWidth(), h=getHeight(), cx=w*.5f, cy=h*.93f;
+        if (!drawerOpen) return;
+        float w=getWidth(), h=getHeight();
         Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG); fill.setColor(Color.rgb(45,45,45));
         Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG); edge.setColor(Color.WHITE); edge.setStyle(Paint.Style.STROKE); edge.setStrokeWidth(density*1.3f);
         Paint label=new Paint(Paint.ANTI_ALIAS_FLAG); label.setColor(Color.WHITE); label.setTextAlign(Paint.Align.CENTER);
         label.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
-        if (!drawerOpen) {
-            RectF button=new RectF(cx-w*.045f,cy-h*.045f,cx+w*.045f,cy+h*.045f);
-            canvas.drawRoundRect(button,density*7,density*7,fill); canvas.drawRoundRect(button,density*7,density*7,edge);
-            label.setTextSize(h*.060f); canvas.drawText("⌄",cx,cy-(label.ascent()+label.descent())/2,label);
-            return;
-        }
         RectF panel=new RectF(w*.245f,h*.855f,w*.755f,h*.995f);
         canvas.drawRoundRect(panel,density*8,density*8,fill); canvas.drawRoundRect(panel,density*8,density*8,edge);
         label.setTextSize(h*.040f);
@@ -140,6 +136,21 @@ public class NeonKeyboardView extends View {
         canvas.drawText("Paste",w*.445f,rowY,label);
         canvas.drawText("All",w*.565f,rowY,label);
         label.setTextSize(h*.060f); canvas.drawText("×",w*.705f,h*.925f-(label.ascent()+label.descent())/2,label);
+    }
+
+    /** Drawer toggle moved into the empty far-left slot of the reference toolbar. */
+    private void drawTopDrawerButton(Canvas canvas) {
+        float w=getWidth(), h=getHeight(), cx=w*.055f, cy=h*.075f;
+        Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG); fill.setColor(Color.rgb(45,45,45));
+        Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG); edge.setColor(Color.WHITE);
+        edge.setStyle(Paint.Style.STROKE); edge.setStrokeWidth(density*1.3f);
+        RectF button=new RectF(w*.012f,h*.022f,w*.098f,h*.128f);
+        canvas.drawRoundRect(button,density*7,density*7,fill);
+        canvas.drawRoundRect(button,density*7,density*7,edge);
+        Paint label=new Paint(Paint.ANTI_ALIAS_FLAG); label.setColor(Color.WHITE);
+        label.setTextAlign(Paint.Align.CENTER); label.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+        label.setTextSize(h*.060f);
+        canvas.drawText("⌄",cx,cy-(label.ascent()+label.descent())/2,label);
     }
 
     /** Paint over the old Latin legends only, retaining the reference image's keycaps, spacing and icons. */
@@ -215,9 +226,9 @@ public class NeonKeyboardView extends View {
                 if (nx >= .255f && nx < .39f) return key("",COPY);
                 return key("",DRAWER);
             }
-            if (nx >= .455f && nx <= .545f) return key("",DRAWER);
         }
         if (ny < .135f) {
+            if (nx < .105f) return key("",DRAWER);
             if (nx >= .80f) return key("",DELETE);
             if (nx >= .55f && nx < .72f) return key("",PASTE);
             if (nx >= .35f && nx < .48f) return key("",CUT);
