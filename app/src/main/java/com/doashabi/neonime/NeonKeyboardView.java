@@ -14,7 +14,7 @@ import android.view.View;
 /** Native IME view using the user's new keyboard image as its visual base. */
 public class NeonKeyboardView extends View {
     static final int TEXT=0, DELETE=1, ENTER=2, SHIFT=3, SPACE=4, LANG=5,
-            COPY=6, PASTE=7, CUT=8, EMOJI=9, NUMBERS=10;
+            COPY=6, PASTE=7, CUT=8, EMOJI=9, NUMBERS=10, DRAWER=11, SELECT_ALL=12;
     interface KeyListener { void onKey(String value, int type); }
     private final Bitmap reference;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -22,6 +22,7 @@ public class NeonKeyboardView extends View {
     private boolean persian = true;
     private boolean shifted = false;
     private boolean numeric = false;
+    private boolean drawerOpen = false;
     private float density;
 
     private static final float[] TOP_X = {.047f,.148f,.249f,.350f,.451f,.552f,.652f,.753f,.853f,.952f};
@@ -62,6 +63,29 @@ public class NeonKeyboardView extends View {
         super.onDraw(canvas);
         if (reference != null) canvas.drawBitmap(reference, null, new RectF(0, 0, getWidth(), getHeight()), paint);
         if (persian || shifted || numeric) drawMappedLabels(canvas);
+        drawDrawer(canvas);
+    }
+
+    private void drawDrawer(Canvas canvas) {
+        float w=getWidth(), h=getHeight(), cx=w*.5f, cy=h*.93f;
+        Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG); fill.setColor(Color.rgb(45,45,45));
+        Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG); edge.setColor(Color.WHITE); edge.setStyle(Paint.Style.STROKE); edge.setStrokeWidth(density*1.3f);
+        Paint label=new Paint(Paint.ANTI_ALIAS_FLAG); label.setColor(Color.WHITE); label.setTextAlign(Paint.Align.CENTER);
+        label.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+        if (!drawerOpen) {
+            RectF button=new RectF(cx-w*.045f,cy-h*.045f,cx+w*.045f,cy+h*.045f);
+            canvas.drawRoundRect(button,density*7,density*7,fill); canvas.drawRoundRect(button,density*7,density*7,edge);
+            label.setTextSize(h*.060f); canvas.drawText("⌄",cx,cy-(label.ascent()+label.descent())/2,label);
+            return;
+        }
+        RectF panel=new RectF(w*.245f,h*.855f,w*.755f,h*.995f);
+        canvas.drawRoundRect(panel,density*8,density*8,fill); canvas.drawRoundRect(panel,density*8,density*8,edge);
+        label.setTextSize(h*.040f);
+        float rowY=h*.925f-(label.ascent()+label.descent())/2;
+        canvas.drawText("Copy",w*.325f,rowY,label);
+        canvas.drawText("Paste",w*.445f,rowY,label);
+        canvas.drawText("All",w*.565f,rowY,label);
+        label.setTextSize(h*.060f); canvas.drawText("×",w*.705f,h*.925f-(label.ascent()+label.descent())/2,label);
     }
 
     /** Paint over the old Latin legends only, retaining the reference image's keycaps, spacing and icons. */
@@ -130,6 +154,14 @@ public class NeonKeyboardView extends View {
         if (ny >= .86f && ny <= .99f) {
             if (nx < .20f) return key("",LANG);
             if (nx > .82f) return key("",0); // microphone is a visual placeholder in this phase
+            if (drawerOpen) {
+                if (nx >= .66f && nx <= .755f) return key("",DRAWER);
+                if (nx >= .52f && nx < .66f) return key("",SELECT_ALL);
+                if (nx >= .39f && nx < .52f) return key("",PASTE);
+                if (nx >= .255f && nx < .39f) return key("",COPY);
+                return key("",DRAWER);
+            }
+            if (nx >= .455f && nx <= .545f) return key("",DRAWER);
         }
         if (ny < .135f) {
             if (nx >= .80f) return key("",DELETE);
@@ -143,7 +175,10 @@ public class NeonKeyboardView extends View {
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (event.getAction() == MotionEvent.ACTION_UP) {
             Key pressed = hit(event.getX(), event.getY());
-            if (pressed != null && listener != null) listener.onKey(pressed.value, pressed.type);
+            if (pressed != null && pressed.type == DRAWER) {
+                drawerOpen = !drawerOpen;
+                invalidate();
+            } else if (pressed != null && listener != null) listener.onKey(pressed.value, pressed.type);
             performClick();
             return true;
         }

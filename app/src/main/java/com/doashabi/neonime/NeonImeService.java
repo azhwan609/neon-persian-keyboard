@@ -62,6 +62,9 @@ public class NeonImeService extends InputMethodService implements NeonKeyboardVi
             case NeonKeyboardView.CUT:
                 ic.performContextMenuAction(android.R.id.cut);
                 break;
+            case NeonKeyboardView.SELECT_ALL:
+                ic.performContextMenuAction(android.R.id.selectAll);
+                break;
             case NeonKeyboardView.EMOJI:
                 ic.commitText(value, 1);
                 break;
